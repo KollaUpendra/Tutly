@@ -1,0 +1,2641 @@
+openapi: 3.1.0
+info:
+  title: Tutly Platform API
+  version: 1.0.0
+  summary: Complete OpenAPI 3.1 specification for Tutly's HTTP/REST, v1 Zoom, Test Runner, Git/FS Relay, VS Code, MCP, and tRPC gateway endpoints.
+  description: |
+    Authoritative API contract for **Tutly** covering all server endpoints across the monorepo:
+    - **Core REST & Platform APIs (`apps/web/src/app/api/*`):** Auth (Better Auth), CLI version, Workspace/VS Code JWT config & verification, Git/Gitea proxy & repository management, FS Relay, and Test Runner service callbacks.
+    - **Remote MCP Server (`/mcp`):** OAuth 2.0 Streamable HTTP JSON-RPC 2.0 endpoint with RFC 8414 & RFC 9728 discovery metadata.
+    - **tRPC Gateway (`/api/trpc/{procedure}`):** Primary RPC gateway serving all 39 domain routers (`courses`, `classes`, `assignments`, `attachments`, `submission`, `reviews`, `testRuns`, `attendance`, `users`, `videos`, `chat`, `doubts`, `drive`, `fileupload`, `notifications`, `schedule`, `statistics`, `superAdmin`, `agent`, `zoom`, etc.) using `superjson`.
+    - **Zoom Integration REST v1 (`/api/v1/zoom/*`):** Standardized RFC 7807 Problem Details, `X-Request-Id` correlation, Zod validation, pagination, rate limiting, and `Idempotency-Key` support.
+    - **Standalone Express API (`apps/api`):** `/status` and `/message/{name}`.
+
+    See [API_DOCS.md](./API_DOCS.md) for the full developer guide, cURL recipes, and complete 39-router tRPC procedure catalog.
+  contact:
+    name: Tutly Engineering
+    url: https://docs.tutly.in
+    email: support@tutly.in
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+
+servers:
+  - url: https://learn.tutly.in
+    description: Production (`apps/web` Next.js App Router)
+  - url: http://localhost:3000
+    description: Local development (`FRONTEND_URL` / `BACKEND_URL`)
+
+tags:
+  - name: System & CLI
+    description: Platform health, CLI metadata, and standalone Express API endpoints.
+  - name: Auth & Discovery
+    description: Better Auth catch-all endpoints and OAuth 2.0 / OIDC discovery metadata (RFC 8414 / RFC 9728).
+  - name: Workspaces & VS Code
+    description: Workspace configuration JWT issuance and verification for IDE/sandbox integrations.
+  - name: Git & FS Relay
+    description: Gitea-backed assignment template/submission repositories, ZIP upload, smart HTTP Git proxy, and FS relay.
+  - name: Test Runner
+    description: Service-to-service sandbox test runner claim and callback endpoints (`x-service-token`).
+  - name: MCP
+    description: Remote Model Context Protocol (MCP) Streamable HTTP endpoint (OAuth 2.0 protected).
+  - name: tRPC Gateway
+    description: Primary RPC transport serving all 39 domain routers in `packages/api/src/root.ts`.
+  - name: Zoom OAuth & Connection
+    description: User-managed Zoom OAuth 2.0 connection lifecycle (staff only).
+  - name: Zoom Meetings
+    description: Versioned REST v1 endpoints for external Zoom meetings and participant registrations.
+  - name: Zoom Attendance
+    description: Automatic and manual Zoom attendance sync with exact minutes stayed.
+  - name: Zoom Recordings
+    description: Automatic cloud recording sync, listing, deletion, and access-controlled streaming.
+  - name: Zoom Webhooks
+    description: Raw-body HMAC-SHA256 verified inbound Zoom Marketplace webhooks.
+
+security:
+  - bearerAuth: []
+  - apiKeyHeader: []
+  - sessionCookie: []
+
+paths:
+  # ─── System & CLI ──────────────────────────────────────────────────────────
+  /api/cli/latest-version:
+    get:
+      tags: [System & CLI]
+      operationId: getLatestCliVersion
+      summary: Get latest Tutly CLI version
+      description: Fetches and caches (1 hour) the latest published `tutly` CLI version from the npm registry.
+      security: []
+      responses:
+        "200":
+          description: Latest CLI version returned (`0.0.0` if package not found on npm).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version]
+                properties:
+                  version:
+                    type: string
+                    example: 1.4.2
+        "500":
+          $ref: "#/components/responses/LegacyInternalError"
+
+  /status:
+    get:
+      tags: [System & CLI]
+      operationId: getExpressStatus
+      summary: Express API health check (`apps/api`)
+      description: Health probe on the standalone Express service (`apps/api/src/server.ts`).
+      security: []
+      responses:
+        "200":
+          description: Service is healthy.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok]
+                properties:
+                  ok:
+                    type: boolean
+                    const: true
+
+  /message/{name}:
+    get:
+      tags: [System & CLI]
+      operationId: getExpressMessage
+      summary: Sample greeting endpoint (`apps/api`)
+      description: Diagnostic echo endpoint on the standalone Express service (`apps/api/src/server.ts`).
+      security: []
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+            example: tutly
+      responses:
+        "200":
+          description: Greeting message returned.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message]
+                properties:
+                  message:
+                    type: string
+                    example: hello tutly
+
+  # ─── Auth & OAuth Discovery ────────────────────────────────────────────────
+  /api/auth/{path}:
+    parameters:
+      - name: path
+        in: path
+        required: true
+        description: Better Auth route path (e.g. `get-session`, `sign-in/email`, `sign-out`, `api-key/create`, `oauth2/token`).
+        schema:
+          type: string
+          example: get-session
+    get:
+      tags: [Auth & Discovery]
+      operationId: betterAuthGet
+      summary: Better Auth GET catch-all handler
+      description: Handled directly by Better Auth (`apps/web/src/app/api/auth/[...all]/route.ts`). Covers session lookup, OAuth callbacks, JWKS, and account endpoints.
+      security: []
+      responses:
+        "200":
+          description: Better Auth JSON response.
+        "302":
+          description: OAuth provider redirect.
+        "401":
+          description: Unauthenticated.
+    post:
+      tags: [Auth & Discovery]
+      operationId: betterAuthPost
+      summary: Better Auth POST catch-all handler
+      description: Handled directly by Better Auth (`apps/web/src/app/api/auth/[...all]/route.ts`). Covers email/password sign-in, password reset, API key management, social linking, and OAuth token exchange.
+      security: []
+      responses:
+        "200":
+          description: Better Auth JSON response.
+        "400":
+          description: Validation or credential error.
+        "401":
+          description: Unauthorized.
+
+  /.well-known/oauth-authorization-server:
+    get:
+      tags: [Auth & Discovery]
+      operationId: getOAuthAuthorizationServerMetadata
+      summary: OAuth 2.0 Authorization Server Metadata (RFC 8414)
+      description: Returns authorization, token, JWKS, and supported scopes metadata for remote MCP and OAuth clients.
+      security: []
+      responses:
+        "200":
+          description: RFC 8414 metadata document.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /.well-known/oauth-protected-resource:
+    get:
+      tags: [Auth & Discovery]
+      operationId: getOAuthProtectedResourceMetadata
+      summary: OAuth 2.0 Protected Resource Metadata (RFC 9728)
+      description: Returns protected resource identifier and authorization server links required by MCP clients.
+      security: []
+      responses:
+        "200":
+          description: RFC 9728 metadata document.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  # ─── Workspaces & VS Code ──────────────────────────────────────────────────
+  /api/config:
+    get:
+      tags: [Workspaces & VS Code]
+      operationId: getWorkspaceConfigToken
+      summary: Issue signed workspace configuration JWT
+      description: Looks up `assignmentId` workspace settings (setup/dev/test commands, preview ports, readonly paths) and returns a 24h HS256-signed JWT (`TUTLY_VSCODE_SECRET`) for VS Code / `fsrelay`.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: assignmentId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: workspaceToken
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Signed HS256 workspace config JWT.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, config]
+                properties:
+                  success:
+                    type: boolean
+                    const: true
+                  config:
+                    type: string
+                    description: HS256 JWT encoding `TutlyConfig`, `assignmentId`, `mode`, `serverUrl`, and `isInstructor`.
+                    example: eyJhbGciOiJIUzI1NiJ9...
+        "400":
+          $ref: "#/components/responses/LegacyBadRequest"
+        "404":
+          $ref: "#/components/responses/LegacyNotFound"
+        "500":
+          $ref: "#/components/responses/LegacyInternalError"
+
+  /api/vscode/verify:
+    get:
+      tags: [Workspaces & VS Code]
+      operationId: verifyVscodeToken
+      summary: Verify VS Code workspace JWT
+      description: Verifies an HS256 workspace JWT signed with `TUTLY_VSCODE_SECRET` and returns its decoded payload.
+      security: []
+      parameters:
+        - name: token
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Decoded JWT payload.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "400":
+          $ref: "#/components/responses/LegacyBadRequest"
+        "401":
+          $ref: "#/components/responses/LegacyUnauthorized"
+        "500":
+          $ref: "#/components/responses/LegacyInternalError"
+
+  # ─── Git & FS Relay ────────────────────────────────────────────────────────
+  /api/fsrelay:
+    get:
+      tags: [Git & FS Relay]
+      operationId: fsRelayGet
+      summary: Read repository contents or ZIP archive
+      description: Serves file/directory listings (`operation=contents`) or repository archive ZIP (`operation=archive`) from the user's enrolled assignment template repo (instructor) or submission repo (student).
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: assignmentId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: operation
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [contents, archive]
+        - name: path
+          in: query
+          required: false
+          schema:
+            type: string
+            default: ""
+        - name: ref
+          in: query
+          required: false
+          schema:
+            type: string
+            default: main
+      responses:
+        "200":
+          description: Repository contents JSON or ZIP archive stream.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    additionalProperties: true
+                  - type: array
+                    items:
+                      type: object
+            application/zip:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: "#/components/responses/LegacyBadRequest"
+        "401":
+          $ref: "#/components/responses/LegacyUnauthorized"
+        "403":
+          $ref: "#/components/responses/LegacyForbidden"
+        "404":
+          $ref: "#/components/responses/LegacyNotFound"
+        "500":
+          $ref: "#/components/responses/LegacyInternalError"
+
+    post:
+      tags: [Git & FS Relay]
+      operationId: fsRelayPost
+      summary: Commit file changes to repository
+      description: Creates a commit on `main` in the instructor's template repo or student's submission repo via Gitea (`operation=commit`).
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: assignmentId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: operation
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [commit]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [files, message]
+              properties:
+                message:
+                  type: string
+                  example: Implement solution for task 1
+                files:
+                  type: array
+                  items:
+                    type: object
+                    required: [path, content]
+                    properties:
+                      path:
+                        type: string
+                        example: src/index.js
+                      content:
+                        type: string
+                      status:
+                        type: string
+                        enum: [added, updated, deleted]
+      responses:
+        "200":
+          description: Commit created in Gitea.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [results]
+                properties:
+                  results:
+                    type: object
+                    additionalProperties: true
+        "400":
+          $ref: "#/components/responses/LegacyBadRequest"
+        "401":
+          $ref: "#/components/responses/LegacyUnauthorized"
+        "403":
+          $ref: "#/components/responses/LegacyForbidden"
+        "404":
+          $ref: "#/components/responses/LegacyNotFound"
+        "500":
+          $ref: "#/components/responses/LegacyInternalError"
+
+  /api/git/create:
+    get:
+      tags: [Git & FS Relay]
+      operationId: getGitRepoInfo
+      summary: Check template or submission Git repository
+      description: Checks if a Gitea template (`TEMPLATE`) or submission (`SUBMISSION`) repo exists and returns its authenticated clone URL.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: assignmentId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: type
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [TEMPLATE, SUBMISSION]
+      responses:
+        "200":
+          description: Repository status and clone URL (when `exists=true`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitRepoInfoResponse"
+        "400":
+          $ref: "#/components/responses/LegacyBadRequest"
+        "401":
+          $ref: "#/components/responses/LegacyUnauthorized"
+        "404":
+          $ref: "#/components/responses/LegacyNotFound"
+        "500":
+          $ref: "#/components/responses/LegacyInternalError"
+
+    post:
+      tags: [Git & FS Relay]
+      operationId: createGitRepo
+      summary: Create template or submission Git repository
+      description: Provisions a Gitea template repo (instructors/admins only) or forks a student submission repo from the template (students/mentors).
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [assignmentId, type]
+              properties:
+                assignmentId:
+                  type: string
+                  format: uuid
+                type:
+                  type: string
+                  enum: [TEMPLATE, SUBMISSION]
+      responses:
+        "200":
+          description: Repository created or already existed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitRepoCreateResponse"
+        "400":
+          $ref: "#/components/responses/LegacyBadRequest"
+        "401":
+          $ref: "#/components/responses/LegacyUnauthorized"
+        "403":
+          $ref: "#/components/responses/LegacyForbidden"
+        "404":
+          $ref: "#/components/responses/LegacyNotFound"
+        "500":
+          $ref: "#/components/responses/LegacyInternalError"
+
+  /api/git/upload:
+    post:
+      tags: [Git & FS Relay]
+      operationId: uploadGitZip
+      summary: Upload ZIP snapshot to Git repository (CLI)
+      description: Extracts a multipart ZIP upload, enforces readonly paths for non-instructors, commits and pushes to Gitea, and marks submission `SUBMITTED` when `action=SUBMIT`.
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [assignmentId, file]
+              properties:
+                assignmentId:
+                  type: string
+                  format: uuid
+                action:
+                  type: string
+                  enum: [SUBMIT, SAVE]
+                  default: SUBMIT
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "200":
+          description: Upload committed and pushed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, filesProcessed]
+                properties:
+                  success:
+                    type: boolean
+                    const: true
+                  submissionId:
+                    type: string
+                    format: uuid
+                  filesProcessed:
+                    type: integer
+                    example: 14
+        "400":
+          $ref: "#/components/responses/LegacyBadRequest"
+        "401":
+          $ref: "#/components/responses/LegacyUnauthorized"
+        "403":
+          $ref: "#/components/responses/LegacyForbidden"
+        "404":
+          $ref: "#/components/responses/LegacyNotFound"
+        "500":
+          $ref: "#/components/responses/LegacyInternalError"
+
+  /api/git/{type}/{id}/{gitPath}:
+    parameters:
+      - name: type
+        in: path
+        required: true
+        schema:
+          type: string
+          enum: [assignment, submission]
+      - name: id
+        in: path
+        required: true
+        description: Assignment or submission ID (optional `.git` suffix supported).
+        schema:
+          type: string
+      - name: gitPath
+        in: path
+        required: true
+        description: Allowed Git Smart HTTP path (`info/refs`, `git-upload-pack`, `git-receive-pack`) or `archive/<ref>.(zip|tar.gz)`.
+        schema:
+          type: string
+          example: info/refs
+    get:
+      tags: [Git & FS Relay]
+      operationId: gitProxyGet
+      summary: Smart HTTP Git proxy (GET)
+      description: Authenticates via session cookie, Bearer token, query `token`, or HTTP Basic (`password` = session token) and proxies safely to Gitea.
+      security:
+        - gitBasicAuth: []
+        - bearerAuth: []
+        - sessionCookie: []
+      parameters:
+        - name: service
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [git-upload-pack, git-receive-pack]
+      responses:
+        "200":
+          description: Proxied Gitea response stream.
+        "400":
+          description: Invalid repo path or upstream URL.
+        "401":
+          description: 'Unauthorized (`WWW-Authenticate: Basic realm="Git Access"`).'
+        "403":
+          description: Not enrolled or insufficient role.
+        "404":
+          description: Repository or Git endpoint not found.
+        "500":
+          description: Missing Gitea configuration or upstream error.
+    post:
+      tags: [Git & FS Relay]
+      operationId: gitProxyPost
+      summary: Smart HTTP Git proxy (POST)
+      description: Proxies `git-upload-pack` / `git-receive-pack` packfile traffic. Only instructors/admins may push to `assignment` template repos; only students/mentors may push to `submission` repos.
+      security:
+        - gitBasicAuth: []
+        - bearerAuth: []
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Proxied Gitea packfile response.
+        "401":
+          description: Unauthorized.
+        "403":
+          description: Forbidden.
+        "404":
+          description: Repository not found.
+        "500":
+          description: Upstream proxy failure.
+
+  # ─── Test Runner (Service-to-Service) ──────────────────────────────────────
+  /api/test-runner/claim:
+    post:
+      tags: [Test Runner]
+      operationId: claimTestRun
+      summary: Claim a queued sandbox test run
+      description: Atomically transitions a `QUEUED` `SubmissionTestRun` to `RUNNING` and returns merged runner-audience template + submission files. Protected by constant-time `x-service-token` check against `TEST_RUNNER_SECRET`.
+      security:
+        - serviceToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [testRunId]
+              properties:
+                testRunId:
+                  type: string
+                  format: uuid
+      responses:
+        "200":
+          description: Claim outcome with run payload when `claimed=true`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TestRunnerClaimResponse"
+        "400":
+          $ref: "#/components/responses/LegacyBadRequest"
+        "401":
+          $ref: "#/components/responses/LegacyUnauthorized"
+
+  /api/test-runner/callback:
+    post:
+      tags: [Test Runner]
+      operationId: reportTestRunOutcome
+      summary: Report sandbox test run outcome
+      description: Persists pass/fail results, Jest report JSON, score calculation, and optional artifact IDs for a claimed `SubmissionTestRun`. Protected by `x-service-token` (`TEST_RUNNER_SECRET`).
+      security:
+        - serviceToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TestRunnerCallbackRequest"
+      responses:
+        "200":
+          description: Test run outcome recorded.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok]
+                properties:
+                  ok:
+                    type: boolean
+                    const: true
+        "400":
+          $ref: "#/components/responses/LegacyBadRequest"
+        "401":
+          $ref: "#/components/responses/LegacyUnauthorized"
+        "404":
+          $ref: "#/components/responses/LegacyNotFound"
+
+  # ─── Remote MCP Server ─────────────────────────────────────────────────────
+  /mcp:
+    post:
+      tags: [MCP]
+      operationId: invokeMcpServer
+      summary: Remote MCP Streamable HTTP endpoint
+      description: Stateless MCP JSON-RPC 2.0 endpoint authorized via OAuth 2.0 Bearer tokens issued by this app (RFC 8707 `aud = MCP_RESOURCE_URL`). Exposes Tutly course, class, assignment, and attendance tools (`@tutly/mcp-tools`) executed in-process via `createCaller`.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JsonRpcRequest"
+      responses:
+        "200":
+          description: MCP JSON-RPC 2.0 response payload.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "401":
+          description: Missing or invalid OAuth bearer token.
+        "403":
+          description: Account unavailable or disabled.
+
+  # ─── tRPC Gateway (All 39 Domain Routers) ──────────────────────────────────
+  /api/trpc/{procedure}:
+    parameters:
+      - name: procedure
+        in: path
+        required: true
+        description: Dot-delimited router procedure path (e.g. `courses.getAllCourses`, `assignments.getAssignmentsPageData`, `submission.createSubmission`, `zoom.listInstructorMeetings`). Supports comma-separated batch calls.
+        schema:
+          type: string
+          example: courses.getAllCourses
+    get:
+      tags: [tRPC Gateway]
+      operationId: trpcQuery
+      summary: Execute a tRPC query procedure
+      description: Calls any read (`query`) procedure across all 39 routers registered on `appRouter` (`packages/api/src/root.ts`). Payloads use `superjson` encoding. See [API_DOCS.md](./API_DOCS.md#6-complete-trpc-api-catalog-39-routers) for the complete procedure catalog.
+      parameters:
+        - name: input
+          in: query
+          required: false
+          description: 'URL-encoded JSON (`{ "json": ... }`) representing the Zod-validated procedure input.'
+          schema:
+            type: string
+        - name: batch
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: ["1"]
+      responses:
+        "200":
+          description: tRPC `superjson` result envelope.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TrpcSuccessEnvelope"
+        "400":
+          description: Zod input validation error (`BAD_REQUEST`).
+        "401":
+          description: Unauthenticated (`UNAUTHORIZED`).
+        "403":
+          description: Insufficient role/permission (`FORBIDDEN`).
+        "404":
+          description: Resource or procedure not found (`NOT_FOUND`).
+
+    post:
+      tags: [tRPC Gateway]
+      operationId: trpcMutation
+      summary: Execute a tRPC mutation procedure
+      description: 'Calls any write (`mutation`) procedure across all 39 routers registered on `appRouter`. Request body must wrap input in `superjson` `{ "json": ... }` format.'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                json: {}
+                meta:
+                  type: object
+                  additionalProperties: true
+      responses:
+        "200":
+          description: tRPC `superjson` mutation result envelope.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TrpcSuccessEnvelope"
+        "400":
+          description: Validation error (`BAD_REQUEST`).
+        "401":
+          description: Unauthenticated (`UNAUTHORIZED`).
+        "403":
+          description: Forbidden (`FORBIDDEN`).
+        "404":
+          description: Not found (`NOT_FOUND`).
+
+  # ─── Zoom Integration REST v1 ──────────────────────────────────────────────
+  /api/v1/zoom/status:
+    get:
+      tags: [Zoom OAuth & Connection]
+      operationId: getZoomConnectionStatus
+      summary: Get Zoom OAuth connection status
+      description: Returns the authenticated instructor's Zoom connection status, email, plan type, and policy flags. Never exposes OAuth tokens.
+      x-required-roles: [INSTRUCTOR, ADMIN, SUPER_ADMIN]
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+      responses:
+        "200":
+          description: Zoom connection status retrieved.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-API-Version:
+              $ref: "#/components/headers/XApiVersion"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/XRateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/XRateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/XRateLimitReset"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, requestId]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/ZoomConnectionStatus"
+                  requestId:
+                    $ref: "#/components/schemas/RequestId"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/zoom/oauth/connect:
+    get:
+      tags: [Zoom OAuth & Connection]
+      operationId: initiateZoomOAuthConnect
+      summary: Initiate Zoom OAuth 2.0 connection
+      description: "Generates a single-use SHA-256-hashed OAuth `state` (5-minute TTL) and either redirects (`302`) to Zoom or returns `{ authorizationUrl }` JSON when `Accept: application/json` or `?format=json` is provided."
+      x-required-roles: [INSTRUCTOR, ADMIN, SUPER_ADMIN]
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [json]
+      responses:
+        "200":
+          description: "JSON authorization URL response (when `format=json` or `Accept: application/json`)."
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, requestId]
+                properties:
+                  data:
+                    type: object
+                    required: [authorizationUrl]
+                    properties:
+                      authorizationUrl:
+                        type: string
+                        format: uri
+                  requestId:
+                    $ref: "#/components/schemas/RequestId"
+        "302":
+          description: Redirects browser to Zoom OAuth authorize URL.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/zoom/oauth/callback:
+    get:
+      tags: [Zoom OAuth & Connection]
+      operationId: handleZoomOAuthCallback
+      summary: Zoom OAuth 2.0 callback endpoint
+      description: Atomically consumes `state`, exchanges `code` for tokens, encrypts tokens with AES-256-GCM at rest, and redirects to `/tutor/meetings?zoom=connected|failed`.
+      security: []
+      parameters:
+        - name: code
+          in: query
+          schema:
+            type: string
+        - name: state
+          in: query
+          schema:
+            type: string
+        - name: error
+          in: query
+          schema:
+            type: string
+      responses:
+        "302":
+          description: Redirects to frontend meetings console.
+
+  /api/v1/zoom/disconnect:
+    delete:
+      tags: [Zoom OAuth & Connection]
+      operationId: disconnectZoomAccount
+      summary: Disconnect Zoom account
+      x-required-roles: [INSTRUCTOR, ADMIN, SUPER_ADMIN]
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+      responses:
+        "200":
+          description: Zoom account disconnected.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, requestId]
+                properties:
+                  data:
+                    type: object
+                    required: [disconnected]
+                    properties:
+                      disconnected:
+                        type: boolean
+                        const: true
+                  requestId:
+                    $ref: "#/components/schemas/RequestId"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/zoom/meetings:
+    get:
+      tags: [Zoom Meetings]
+      operationId: listZoomMeetings
+      summary: List Zoom meetings (paginated & filterable)
+      x-required-roles: [STUDENT, MENTOR, INSTRUCTOR, ADMIN, SUPER_ADMIN]
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/LimitParam"
+        - name: role
+          in: query
+          schema:
+            type: string
+            enum: [instructor, mentor, student]
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/ZoomMeetingStatus"
+        - name: search
+          in: query
+          schema:
+            type: string
+            maxLength: 200
+        - name: sortOrder
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+      responses:
+        "200":
+          description: Paginated list of meetings.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta, requestId]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ZoomMeetingListItem"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+                  requestId:
+                    $ref: "#/components/schemas/RequestId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    post:
+      tags: [Zoom Meetings]
+      operationId: createZoomMeeting
+      summary: Create a Zoom meeting and register participants
+      description: "Creates a scheduled meeting on the host instructor's Zoom account and registers students, mentors (`(Mentor)` tag), and expanded groups/courses. Rate limit: 30 requests/minute."
+      x-required-roles: [INSTRUCTOR, ADMIN, SUPER_ADMIN]
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateZoomMeetingRequest"
+      responses:
+        "201":
+          description: Meeting created and participants registered.
+          headers:
+            X-Idempotent-Replay:
+              $ref: "#/components/headers/XIdempotentReplay"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, requestId]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/CreateZoomMeetingResult"
+                  requestId:
+                    $ref: "#/components/schemas/RequestId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/zoom/meetings/{id}:
+    parameters:
+      - $ref: "#/components/parameters/MeetingIdParam"
+      - $ref: "#/components/parameters/RequestIdHeader"
+    get:
+      tags: [Zoom Meetings]
+      operationId: getZoomMeeting
+      summary: Get Zoom meeting details
+      x-required-roles: [STUDENT, MENTOR, INSTRUCTOR, ADMIN, SUPER_ADMIN]
+      responses:
+        "200":
+          description: Meeting detail retrieved.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, requestId]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/ZoomMeetingDetail"
+                  requestId:
+                    $ref: "#/components/schemas/RequestId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    patch:
+      tags: [Zoom Meetings]
+      operationId: updateZoomMeeting
+      summary: Update or reschedule a Zoom meeting
+      x-required-roles: [INSTRUCTOR, ADMIN, SUPER_ADMIN]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateZoomMeetingRequest"
+      responses:
+        "200":
+          description: Meeting updated.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, requestId]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/ZoomMeetingSummary"
+                  requestId:
+                    $ref: "#/components/schemas/RequestId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    delete:
+      tags: [Zoom Meetings]
+      operationId: cancelZoomMeeting
+      summary: Cancel a Zoom meeting
+      x-required-roles: [INSTRUCTOR, ADMIN, SUPER_ADMIN]
+      responses:
+        "200":
+          description: Meeting cancelled.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, requestId]
+                properties:
+                  data:
+                    type: object
+                    required: [id, status]
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      status:
+                        type: string
+                        const: cancelled
+                  requestId:
+                    $ref: "#/components/schemas/RequestId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/zoom/meetings/{id}/start:
+    post:
+      tags: [Zoom Meetings]
+      operationId: startZoomMeeting
+      summary: Start a Zoom meeting (fresh host start_url)
+      x-required-roles: [INSTRUCTOR, ADMIN, SUPER_ADMIN]
+      parameters:
+        - $ref: "#/components/parameters/MeetingIdParam"
+        - $ref: "#/components/parameters/RequestIdHeader"
+      responses:
+        "200":
+          description: Fresh host start URL returned.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, requestId]
+                properties:
+                  data:
+                    type: object
+                    required: [startUrl, zoomMeetingId]
+                    properties:
+                      startUrl:
+                        type: string
+                        format: uri
+                      zoomMeetingId:
+                        type: string
+                  requestId:
+                    $ref: "#/components/schemas/RequestId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/zoom/meetings/{id}/join:
+    post:
+      tags: [Zoom Meetings]
+      operationId: joinZoomMeeting
+      summary: Get unique participant join URL
+      x-required-roles: [STUDENT, MENTOR]
+      parameters:
+        - $ref: "#/components/parameters/MeetingIdParam"
+        - $ref: "#/components/parameters/RequestIdHeader"
+      responses:
+        "200":
+          description: Unique registrant join URL returned.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, requestId]
+                properties:
+                  data:
+                    type: object
+                    required: [joinUrl, participantRole]
+                    properties:
+                      joinUrl:
+                        type: string
+                        format: uri
+                      participantRole:
+                        $ref: "#/components/schemas/ZoomParticipantRole"
+                  requestId:
+                    $ref: "#/components/schemas/RequestId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/zoom/meetings/{id}/registrations/retry:
+    post:
+      tags: [Zoom Meetings]
+      operationId: retryZoomRegistrations
+      summary: Retry failed Zoom participant registrations
+      description: "Re-attempts Zoom registrant creation for every participant in `failed` status. Rate limit: 20 requests/minute."
+      x-required-roles: [INSTRUCTOR, ADMIN, SUPER_ADMIN]
+      parameters:
+        - $ref: "#/components/parameters/MeetingIdParam"
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      responses:
+        "200":
+          description: Retry summary returned.
+          headers:
+            X-Idempotent-Replay:
+              $ref: "#/components/headers/XIdempotentReplay"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, requestId]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/RegistrationSummary"
+                  requestId:
+                    $ref: "#/components/schemas/RequestId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/zoom/meetings/{id}/attendance/sync:
+    post:
+      tags: [Zoom Attendance]
+      operationId: syncZoomMeetingAttendance
+      summary: Sync meeting attendance from Zoom
+      description: "Pulls all pages of past participants (double-encoding UUIDs with `/` or `//`), sums multi-session join/leave durations, matches by `registrant_id` → `registered_name` → `email`, and preserves manual overrides. Rate limit: 15 requests/minute."
+      x-required-roles: [INSTRUCTOR, ADMIN, SUPER_ADMIN]
+      parameters:
+        - $ref: "#/components/parameters/MeetingIdParam"
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      responses:
+        "200":
+          description: Attendance synced.
+          headers:
+            X-Idempotent-Replay:
+              $ref: "#/components/headers/XIdempotentReplay"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, requestId]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/AttendanceSyncResult"
+                  requestId:
+                    $ref: "#/components/schemas/RequestId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/zoom/meetings/{id}/attendance:
+    get:
+      tags: [Zoom Attendance]
+      operationId: getZoomMeetingAttendance
+      summary: Get meeting attendance report (paginated)
+      x-required-roles: [INSTRUCTOR, ADMIN, SUPER_ADMIN]
+      parameters:
+        - $ref: "#/components/parameters/MeetingIdParam"
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/LimitParam"
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/ZoomAttendanceStatus"
+        - name: role
+          in: query
+          schema:
+            $ref: "#/components/schemas/ZoomParticipantRole"
+        - name: search
+          in: query
+          schema:
+            type: string
+            maxLength: 200
+      responses:
+        "200":
+          description: Paginated attendance report.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta, requestId]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/AttendanceReport"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+                  requestId:
+                    $ref: "#/components/schemas/RequestId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/zoom/attendance/me:
+    get:
+      tags: [Zoom Attendance]
+      operationId: getMyZoomAttendance
+      summary: Get caller's Zoom attendance history
+      x-required-roles: [STUDENT, MENTOR, INSTRUCTOR, ADMIN, SUPER_ADMIN]
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/LimitParam"
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/ZoomAttendanceStatus"
+      responses:
+        "200":
+          description: Paginated attendance history.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta, requestId]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/MyAttendanceItem"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+                  requestId:
+                    $ref: "#/components/schemas/RequestId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/zoom/meetings/{id}/recordings/sync:
+    post:
+      tags: [Zoom Recordings]
+      operationId: syncZoomMeetingRecordings
+      summary: Sync meeting cloud recordings from Zoom
+      description: "Calls Zoom recordings API and upserts idempotently by `zoomRecordingId`. Streams MP4s to S3 when `ZOOM_RECORDING_STORAGE_MODE=download_to_storage`. Rate limit: 15 requests/minute."
+      x-required-roles: [INSTRUCTOR, ADMIN, SUPER_ADMIN]
+      parameters:
+        - $ref: "#/components/parameters/MeetingIdParam"
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      responses:
+        "200":
+          description: Recordings synced.
+          headers:
+            X-Idempotent-Replay:
+              $ref: "#/components/headers/XIdempotentReplay"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, requestId]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/RecordingSyncResult"
+                  requestId:
+                    $ref: "#/components/schemas/RequestId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/zoom/meetings/{id}/recordings:
+    get:
+      tags: [Zoom Recordings]
+      operationId: listZoomMeetingRecordings
+      summary: List recordings for a meeting
+      x-required-roles: [STUDENT, MENTOR, INSTRUCTOR, ADMIN, SUPER_ADMIN]
+      parameters:
+        - $ref: "#/components/parameters/MeetingIdParam"
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/LimitParam"
+        - name: fileType
+          in: query
+          schema:
+            type: string
+            maxLength: 32
+      responses:
+        "200":
+          description: Paginated recording list.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta, requestId]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ZoomRecording"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+                  requestId:
+                    $ref: "#/components/schemas/RequestId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/zoom/recordings/me:
+    get:
+      tags: [Zoom Recordings]
+      operationId: getMyZoomRecordings
+      summary: Get caller's recordings library
+      x-required-roles: [STUDENT, MENTOR, INSTRUCTOR, ADMIN, SUPER_ADMIN]
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/LimitParam"
+        - name: fileType
+          in: query
+          schema:
+            type: string
+            maxLength: 32
+        - name: search
+          in: query
+          schema:
+            type: string
+            maxLength: 200
+      responses:
+        "200":
+          description: Paginated recordings library.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta, requestId]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/MyZoomRecording"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+                  requestId:
+                    $ref: "#/components/schemas/RequestId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/zoom/recordings/{recordingId}:
+    delete:
+      tags: [Zoom Recordings]
+      operationId: deleteZoomRecording
+      summary: Delete a Zoom recording
+      x-required-roles: [INSTRUCTOR, ADMIN, SUPER_ADMIN]
+      parameters:
+        - name: recordingId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/RequestIdHeader"
+      responses:
+        "200":
+          description: Recording deleted.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, requestId]
+                properties:
+                  data:
+                    type: object
+                    required: [id]
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                  requestId:
+                    $ref: "#/components/schemas/RequestId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/zoom/recordings/{recordingId}/stream:
+    get:
+      tags: [Zoom Recordings]
+      operationId: streamZoomRecording
+      summary: Access-controlled recording stream
+      description: Serves mirrored S3 objects via `302` presigned URL or proxies Zoom Cloud recordings with Range support without exposing Zoom tokens.
+      parameters:
+        - name: recordingId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: Range
+          in: header
+          schema:
+            type: string
+            example: bytes=0-1048575
+      responses:
+        "200":
+          description: Full media stream.
+          content:
+            video/mp4:
+              schema:
+                type: string
+                format: binary
+        "206":
+          description: Partial content stream.
+          content:
+            video/mp4:
+              schema:
+                type: string
+                format: binary
+        "302":
+          description: Redirect to presigned S3 object URL.
+        "401":
+          $ref: "#/components/responses/LegacyUnauthorized"
+        "403":
+          $ref: "#/components/responses/LegacyForbidden"
+        "404":
+          $ref: "#/components/responses/LegacyNotFound"
+
+  /api/zoom/webhooks:
+    post:
+      tags: [Zoom Webhooks]
+      operationId: receiveZoomWebhook
+      summary: Inbound Zoom Marketplace webhook receiver
+      description: Verifies raw-body HMAC-SHA256 signature (`x-zm-signature`) and timestamp window (<=300s), handles `endpoint.url_validation` CRC challenges, deduplicates events in `ZoomWebhookEvent`, and dispatches attendance/recording sync asynchronously.
+      security:
+        - zoomWebhookSignature: []
+      parameters:
+        - name: x-zm-request-timestamp
+          in: header
+          required: true
+          schema:
+            type: string
+        - name: x-zm-signature
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ZoomWebhookPayload"
+      responses:
+        "200":
+          description: Validation challenge or webhook acknowledgment.
+        "400":
+          $ref: "#/components/responses/LegacyBadRequest"
+        "401":
+          $ref: "#/components/responses/LegacyUnauthorized"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Better Auth session bearer token, OAuth 2.0 MCP JWT, or Tutly API key (`tutly_sk_...`).
+    apiKeyHeader:
+      type: apiKey
+      in: header
+      name: x-api-key
+      description: Tutly API key (`tutly_sk_...`) minted in `/tutor/api-keys`.
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: better-auth.session_token
+      description: Interactive browser session cookie managed by Better Auth.
+    serviceToken:
+      type: apiKey
+      in: header
+      name: x-service-token
+      description: Shared secret (`TEST_RUNNER_SECRET`) verified with constant-time comparison.
+    gitBasicAuth:
+      type: http
+      scheme: basic
+      description: HTTP Basic Auth for Git CLI (`username` = Tutly username, `password` = session token).
+    zoomWebhookSignature:
+      type: apiKey
+      in: header
+      name: x-zm-signature
+      description: Zoom HMAC-SHA256 webhook signature (`v0=<hex>`).
+
+  parameters:
+    RequestIdHeader:
+      name: X-Request-Id
+      in: header
+      required: false
+      description: Optional client-supplied correlation ID (1–128 chars `[A-Za-z0-9._:-]`). Echoed on response.
+      schema:
+        type: string
+        maxLength: 128
+    IdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: "Optional idempotency key (8–128 chars, 24h TTL). Replays return `X-Idempotent-Replay: true`; payload mismatch returns `409 Conflict`."
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 128
+    MeetingIdParam:
+      name: id
+      in: path
+      required: true
+      description: Internal `ZoomMeeting` UUID.
+      schema:
+        type: string
+        format: uuid
+    PageParam:
+      name: page
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    LimitParam:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+
+  headers:
+    XRequestId:
+      schema:
+        type: string
+        format: uuid
+    XApiVersion:
+      schema:
+        type: string
+        example: v1
+    XRateLimitLimit:
+      schema:
+        type: integer
+        example: 100
+    XRateLimitRemaining:
+      schema:
+        type: integer
+        example: 94
+    XRateLimitReset:
+      schema:
+        type: integer
+        example: 1734792060
+    XIdempotentReplay:
+      schema:
+        type: string
+        enum: ["true"]
+    RetryAfter:
+      schema:
+        type: integer
+        example: 12
+
+  responses:
+    BadRequest:
+      description: Validation or malformed request error (RFC 7807).
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+    Unauthorized:
+      description: Missing or invalid authentication credentials (RFC 7807).
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+    Forbidden:
+      description: Caller lacks required role or scope (RFC 7807).
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+    NotFound:
+      description: Resource not found (RFC 7807).
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+    Conflict:
+      description: Conflict or `Idempotency-Key` payload mismatch (RFC 7807).
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+    UnprocessableEntity:
+      description: Precondition failed (RFC 7807).
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+    RateLimited:
+      description: Rate limit exceeded (RFC 7807).
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+    InternalError:
+      description: Internal server error (RFC 7807, internals redacted).
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+    LegacyBadRequest:
+      description: Legacy REST 400 response.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/LegacyError"
+    LegacyUnauthorized:
+      description: Legacy REST 401 response.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/LegacyError"
+    LegacyForbidden:
+      description: Legacy REST 403 response.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/LegacyError"
+    LegacyNotFound:
+      description: Legacy REST 404 response.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/LegacyError"
+    LegacyInternalError:
+      description: Legacy REST 500 response.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/LegacyError"
+
+  schemas:
+    RequestId:
+      type: string
+      format: uuid
+      example: 550e8400-e29b-41d4-a716-446655440000
+
+    LegacyError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          example: Unauthorized
+
+    PaginationMeta:
+      type: object
+      required: [page, limit, total, totalPages, hasNext, hasPrev]
+      properties:
+        page:
+          type: integer
+          minimum: 1
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+        total:
+          type: integer
+          minimum: 0
+        totalPages:
+          type: integer
+          minimum: 1
+        hasNext:
+          type: boolean
+        hasPrev:
+          type: boolean
+
+    ProblemDetails:
+      type: object
+      required: [type, title, status, detail, instance, code, requestId]
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+          enum:
+            - VALIDATION_ERROR
+            - BAD_REQUEST
+            - UNAUTHORIZED
+            - FORBIDDEN
+            - NOT_FOUND
+            - CONFLICT
+            - UNPROCESSABLE_ENTITY
+            - RATE_LIMIT_EXCEEDED
+            - INTERNAL_SERVER_ERROR
+        requestId:
+          $ref: "#/components/schemas/RequestId"
+        errors:
+          type: array
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field:
+                type: string
+              message:
+                type: string
+              code:
+                type: string
+
+    JsonRpcRequest:
+      type: object
+      required: [jsonrpc, method]
+      properties:
+        jsonrpc:
+          type: string
+          const: "2.0"
+        id:
+          type: [string, integer, "null"]
+        method:
+          type: string
+          example: tools/list
+        params:
+          type: object
+          additionalProperties: true
+
+    TrpcSuccessEnvelope:
+      type: object
+      required: [result]
+      properties:
+        result:
+          type: object
+          required: [data]
+          properties:
+            data:
+              type: object
+              properties:
+                json: {}
+                meta:
+                  type: object
+                  additionalProperties: true
+
+    GitRepoInfoResponse:
+      type: object
+      required: [exists]
+      properties:
+        exists:
+          type: boolean
+        repoUrl:
+          type: string
+          format: uri
+        expiresAt:
+          type: string
+          format: date-time
+        lastUpdated:
+          type: string
+          format: date-time
+        submissionId:
+          type: string
+          format: uuid
+
+    GitRepoCreateResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+        repoUrl:
+          type: string
+          format: uri
+        expiresAt:
+          type: string
+          format: date-time
+        submissionId:
+          type: string
+          format: uuid
+
+    TestRunnerClaimResponse:
+      type: object
+      required: [claimed]
+      properties:
+        claimed:
+          type: boolean
+        run:
+          type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            submissionId:
+              type: string
+              format: uuid
+            assignmentId:
+              type: string
+              format: uuid
+            submission:
+              type: object
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                attachmentId:
+                  type: string
+                  format: uuid
+                data:
+                  type: object
+                  additionalProperties: true
+            assignment:
+              type: object
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                sandboxTemplate:
+                  type: [string, "null"]
+                  description: Base64-encoded JSON merged Sandpack template.
+
+    TestRunnerCallbackRequest:
+      type: object
+      required: [testRunId, status]
+      properties:
+        testRunId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [PASSED, FAILED, ERROR]
+        results:
+          type: array
+          items:
+            type: object
+            required: [title, passed]
+            properties:
+              testCaseId:
+                type: string
+              title:
+                type: string
+              visibility:
+                type: string
+                enum: [VISIBLE, HIDDEN]
+              passed:
+                type: boolean
+              points:
+                type: number
+              durationMs:
+                type: integer
+              output:
+                type: string
+              error:
+                type: string
+        jestReport:
+          type: object
+          additionalProperties: true
+        errorMessage:
+          type: string
+        logsArtifactId:
+          type: string
+          format: uuid
+        reportArtifactId:
+          type: string
+          format: uuid
+
+    ZoomConnectionStatus:
+      type: object
+      required: [connected, status, zoomEmail, zoomUserId, zoomAccountType, altHostEnabledByEnv, storageMode, minAttendancePercent]
+      properties:
+        connected:
+          type: boolean
+        status:
+          type: string
+          enum: [connected, disconnected, reauth_required]
+        zoomEmail:
+          type: [string, "null"]
+          format: email
+        zoomUserId:
+          type: [string, "null"]
+        zoomAccountType:
+          type: [integer, "null"]
+        expiresAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        altHostEnabledByEnv:
+          type: boolean
+        storageMode:
+          type: string
+          enum: [zoom_url, download_to_storage]
+        minAttendancePercent:
+          type: integer
+          minimum: 0
+          maximum: 100
+
+    ZoomMeetingStatus:
+      type: string
+      enum: [scheduled, ended, completed, cancelled]
+
+    ZoomSyncStatus:
+      type: string
+      enum: [pending, syncing, synced, failed, none]
+
+    ZoomParticipantRole:
+      type: string
+      enum: [student, mentor]
+
+    ZoomAttendanceStatus:
+      type: string
+      enum: [present, partial, absent]
+
+    CreateZoomMeetingRequest:
+      type: object
+      required: [title, startTime, duration]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 2000
+        startTime:
+          type: string
+        duration:
+          type: integer
+          minimum: 5
+          maximum: 1440
+        timezone:
+          type: string
+          default: Asia/Kolkata
+        autoRecording:
+          type: string
+          enum: [cloud, none]
+          default: cloud
+        studentIds:
+          type: array
+          maxItems: 500
+          items:
+            type: string
+        mentorIds:
+          type: array
+          maxItems: 100
+          items:
+            type: string
+        groupIds:
+          type: array
+          maxItems: 50
+          items:
+            type: string
+        useAlternativeHostForMentors:
+          type: boolean
+          default: false
+
+    UpdateZoomMeetingRequest:
+      type: object
+      minProperties: 1
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 2000
+        startTime:
+          type: string
+        duration:
+          type: integer
+          minimum: 5
+          maximum: 1440
+        timezone:
+          type: string
+        autoRecording:
+          type: string
+          enum: [cloud, none]
+        studentIds:
+          type: array
+          items:
+            type: string
+        mentorIds:
+          type: array
+          items:
+            type: string
+        groupIds:
+          type: array
+          items:
+            type: string
+
+    RegistrationSummary:
+      type: object
+      required: [approved, failed]
+      properties:
+        approved:
+          type: integer
+        failed:
+          type: integer
+
+    ZoomMeetingSummary:
+      type: object
+      required: [id, title, zoomMeetingId, autoRecording, startTime, duration, timezone, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        description:
+          type: [string, "null"]
+        zoomMeetingId:
+          type: string
+        autoRecording:
+          type: string
+          enum: [cloud, none]
+        startTime:
+          type: string
+          format: date-time
+        duration:
+          type: integer
+        timezone:
+          type: string
+        status:
+          $ref: "#/components/schemas/ZoomMeetingStatus"
+
+    CreateZoomMeetingResult:
+      type: object
+      required: [meeting, registrationSummary, warnings]
+      properties:
+        meeting:
+          $ref: "#/components/schemas/ZoomMeetingSummary"
+        registrationSummary:
+          $ref: "#/components/schemas/RegistrationSummary"
+        warnings:
+          type: array
+          items:
+            type: string
+
+    ZoomMeetingListItem:
+      type: object
+      required: [id, title, zoomMeetingId, startTime, duration, timezone, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        description:
+          type: [string, "null"]
+        zoomMeetingId:
+          type: string
+        startTime:
+          type: string
+          format: date-time
+        duration:
+          type: integer
+        timezone:
+          type: string
+        status:
+          $ref: "#/components/schemas/ZoomMeetingStatus"
+        attendanceSyncStatus:
+          $ref: "#/components/schemas/ZoomSyncStatus"
+        recordingSyncStatus:
+          $ref: "#/components/schemas/ZoomSyncStatus"
+        approvedCount:
+          type: integer
+        failedCount:
+          type: integer
+        recordingCount:
+          type: integer
+        coHostHint:
+          type: [string, "null"]
+
+    ZoomMeetingDetail:
+      allOf:
+        - $ref: "#/components/schemas/ZoomMeetingListItem"
+        - type: object
+          required: [isOwner, instructorName]
+          properties:
+            isOwner:
+              type: boolean
+            instructorName:
+              type: string
+            participants:
+              type: array
+              items:
+                $ref: "#/components/schemas/MeetingParticipant"
+
+    MeetingParticipant:
+      type: object
+      required: [id, userId, name, username, participantRole, zoomRegisteredName, registrationStatus]
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        username:
+          type: string
+        email:
+          type: [string, "null"]
+          format: email
+        participantRole:
+          $ref: "#/components/schemas/ZoomParticipantRole"
+        zoomRegisteredName:
+          type: string
+        registrationStatus:
+          type: string
+          enum: [approved, pending, failed, removed]
+        lastError:
+          type: [string, "null"]
+        registeredAt:
+          type: [string, "null"]
+          format: date-time
+
+    AttendanceSession:
+      type: object
+      required: [joinTime, leaveTime, durationSeconds, durationMinutes]
+      properties:
+        joinTime:
+          type: string
+          format: date-time
+        leaveTime:
+          type: string
+          format: date-time
+        durationSeconds:
+          type: integer
+        durationMinutes:
+          type: number
+
+    AttendanceSyncResult:
+      type: object
+      required: [meetingId, syncedCount, absentCount, unmatchedCount, actualDurationMinutes]
+      properties:
+        meetingId:
+          type: string
+          format: uuid
+        syncedCount:
+          type: integer
+        absentCount:
+          type: integer
+        unmatchedCount:
+          type: integer
+        actualDurationMinutes:
+          type: [number, "null"]
+
+    AttendanceReport:
+      type: object
+      required: [meeting, participants, unmatchedGuests]
+      properties:
+        meeting:
+          type: object
+          required: [id, title, duration, attendanceSyncStatus]
+          properties:
+            id:
+              type: string
+              format: uuid
+            title:
+              type: string
+            duration:
+              type: integer
+            actualDurationMinutes:
+              type: [number, "null"]
+            attendanceSyncStatus:
+              $ref: "#/components/schemas/ZoomSyncStatus"
+            attendanceSyncedAt:
+              type: [string, "null"]
+              format: date-time
+        participants:
+          type: array
+          items:
+            type: object
+            required: [id, userId, name, username, totalDurationMinutes, totalDurationSeconds, attendancePercent, status, sessionCount, sessions, matchedBy]
+            properties:
+              id:
+                type: string
+                format: uuid
+              userId:
+                type: string
+                format: uuid
+              name:
+                type: string
+              username:
+                type: string
+              email:
+                type: [string, "null"]
+                format: email
+              participantRole:
+                type: [string, "null"]
+                enum: [student, mentor, null]
+              source:
+                type: string
+                enum: [zoom_auto, manual]
+              totalDurationMinutes:
+                type: number
+              totalDurationSeconds:
+                type: integer
+              meetingDurationMinutes:
+                type: number
+              attendancePercent:
+                type: integer
+                minimum: 0
+                maximum: 100
+              status:
+                $ref: "#/components/schemas/ZoomAttendanceStatus"
+              sessionCount:
+                type: integer
+              sessions:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AttendanceSession"
+              matchedBy:
+                type: string
+                enum: [registrant_id, registered_name, email, unmatched]
+              syncedAt:
+                type: string
+                format: date-time
+        unmatchedGuests:
+          type: array
+          items:
+            type: object
+            required: [id, rawZoomUserName, totalDurationMinutes, totalDurationSeconds, sessionCount, sessions]
+            properties:
+              id:
+                type: string
+                format: uuid
+              rawZoomUserName:
+                type: string
+              rawZoomEmail:
+                type: [string, "null"]
+                format: email
+              totalDurationMinutes:
+                type: number
+              totalDurationSeconds:
+                type: integer
+              sessionCount:
+                type: integer
+              sessions:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AttendanceSession"
+
+    MyAttendanceItem:
+      type: object
+      required: [id, meetingId, meetingTitle, meetingStartTime, totalDurationMinutes, attendancePercent, status, sessionCount, sessions]
+      properties:
+        id:
+          type: string
+          format: uuid
+        meetingId:
+          type: string
+          format: uuid
+        meetingTitle:
+          type: string
+        meetingStartTime:
+          type: string
+          format: date-time
+        meetingTimezone:
+          type: string
+        participantRole:
+          type: [string, "null"]
+          enum: [student, mentor, null]
+        totalDurationMinutes:
+          type: number
+        totalDurationSeconds:
+          type: integer
+        meetingDurationMinutes:
+          type: number
+        attendancePercent:
+          type: integer
+        status:
+          $ref: "#/components/schemas/ZoomAttendanceStatus"
+        sessionCount:
+          type: integer
+        sessions:
+          type: array
+          items:
+            $ref: "#/components/schemas/AttendanceSession"
+        syncedAt:
+          type: string
+          format: date-time
+
+    RecordingSyncResult:
+      type: object
+      required: [syncedCount, failedCount]
+      properties:
+        syncedCount:
+          type: integer
+        failedCount:
+          type: integer
+
+    ZoomRecording:
+      type: object
+      required: [id, meetingId, source, title, fileType, storageMode, status, streamUrl, syncedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        meetingId:
+          type: string
+          format: uuid
+        source:
+          type: string
+          enum: [zoom_cloud, manual_upload]
+        title:
+          type: string
+        recordingType:
+          type: [string, "null"]
+        fileType:
+          type: string
+        fileSizeBytes:
+          type: [integer, "null"]
+        durationSeconds:
+          type: [integer, "null"]
+        recordingStart:
+          type: [string, "null"]
+          format: date-time
+        recordingEnd:
+          type: [string, "null"]
+          format: date-time
+        storageMode:
+          type: string
+          enum: [zoom_url, stored_file]
+        status:
+          type: string
+          enum: [ready, processing, failed]
+        streamUrl:
+          type: string
+        syncedAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+
+    MyZoomRecording:
+      allOf:
+        - $ref: "#/components/schemas/ZoomRecording"
+        - type: object
+          required: [meetingTitle, meetingStartTime, meetingTimezone]
+          properties:
+            meetingTitle:
+              type: string
+            meetingStartTime:
+              type: string
+              format: date-time
+            meetingTimezone:
+              type: string
+
+    ZoomWebhookPayload:
+      type: object
+      required: [event]
+      properties:
+        event:
+          type: string
+          enum:
+            - endpoint.url_validation
+            - meeting.ended
+            - recording.completed
+            - meeting.participant_joined
+            - meeting.participant_left
+        event_ts:
+          type: integer
+        download_token:
+          type: string
+        payload:
+          type: object
+          properties:
+            plainToken:
+              type: string
+            object:
+              type: object
+              properties:
+                id:
+                  type: [string, integer]
+                uuid:
+                  type: string
+                start_time:
+                  type: string
+                  format: date-time
+                end_time:
+                  type: string
+                  format: date-time
+                duration:
+                  type: integer
+                recording_files:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                      file_type:
+                        type: string
+                      recording_type:
+                        type: string
+                      file_size:
+                        type: integer
+                      play_url:
+                        type: string
+                        format: uri
+                      download_url:
+                        type: string
+                        format: uri
