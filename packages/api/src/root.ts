@@ -37,6 +37,7 @@ import { testRunsRouter } from "./routers/testRuns";
 import { usersRouter } from "./routers/users";
 import { videosRouter } from "./routers/videos";
 import { vscodeRouter } from "./routers/vscode";
+import { zoomRouter } from "./routers/zoom";
 import { createCallerFactory, createTRPCRouter } from "./trpc";
 
 export const appRouter = createTRPCRouter({
@@ -79,6 +80,7 @@ export const appRouter = createTRPCRouter({
   users: usersRouter,
   videos: videosRouter,
   vscode: vscodeRouter,
+  zoom: zoomRouter,
 });
 
 // export type definition of API

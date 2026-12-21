@@ -18,6 +18,7 @@ import {
   Terminal,
   Users,
   Users2,
+  Video,
 } from "lucide-react";
 
 import type { SidebarItem } from "@/components/sidebar/AppSidebar";
@@ -65,6 +66,12 @@ const APP_NAV: NavItem[] = [
     title: "Schedule",
     url: "/schedule",
     icon: Calendar,
+    permission: { all: [{ schedule: ["list"] }] },
+  },
+  {
+    title: "Meetings",
+    url: "/meetings",
+    icon: Video,
     permission: { all: [{ schedule: ["list"] }] },
   },
   {

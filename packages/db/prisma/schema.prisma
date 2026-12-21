@@ -164,6 +164,13 @@ model User {
   oauthopaqueaccesstokens OauthOpaqueAccessToken[]
   oauthuserconsents       OauthUserConsent[]
 
+  zoomOAuthStates       ZoomOAuthState[]
+  zoomConnection        ZoomConnection?
+  zoomMeetingsHosted    ZoomMeeting[]             @relation("ZoomMeetingInstructor")
+  zoomRegistrations     ZoomMeetingRegistration[]
+  zoomAttendances       ZoomMeetingAttendance[]
+  zoomRecordingsOwned   ZoomMeetingRecording[]    @relation("ZoomRecordingInstructor")
+
   @@map("User")
 }
 
@@ -1267,6 +1274,242 @@ model OauthConsent {
   @@index([clientId])
   @@index([userId])
   @@map("oauthConsent")
+}
+
+// ─── Zoom Meeting Integration ─────────────────────────────────────────────────
+
+enum ZoomConnectionStatus {
+  connected
+  disconnected
+  reauth_required
+}
+
+enum ZoomMeetingStatus {
+  scheduled
+  ended
+  completed
+  cancelled
+}
+
+enum ZoomAutoRecording {
+  cloud
+  none
+}
+
+enum ZoomSyncStatus {
+  pending
+  syncing
+  synced
+  failed
+  none
+}
+
+enum ZoomParticipantRole {
+  student
+  mentor
+}
+
+enum ZoomRegistrationStatus {
+  approved
+  pending
+  failed
+  removed
+}
+
+enum ZoomAttendanceSource {
+  zoom_auto
+  manual
+}
+
+enum ZoomAttendanceStatus {
+  present
+  partial
+  absent
+}
+
+enum ZoomMatchedBy {
+  registrant_id
+  registered_name
+  email
+  unmatched
+}
+
+enum ZoomRecordingSource {
+  zoom_cloud
+  manual_upload
+}
+
+enum ZoomRecordingStorageMode {
+  zoom_url
+  stored_file
+}
+
+enum ZoomRecordingStatus {
+  ready
+  processing
+  failed
+}
+
+enum ZoomWebhookEventStatus {
+  processed
+  failed
+}
+
+model ZoomOAuthState {
+  id        String   @id @default(uuid())
+  stateHash String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([expiresAt])
+  @@index([userId])
+}
+
+model ZoomConnection {
+  id                    String               @id @default(uuid())
+  instructorId          String               @unique
+  instructor            User                 @relation(fields: [instructorId], references: [id], onDelete: Cascade)
+  zoomUserId            String
+  zoomEmail             String?
+  zoomAccountType       Int                  @default(1)
+  accessTokenEncrypted  String               @db.Text
+  refreshTokenEncrypted String               @db.Text
+  expiresAt             DateTime
+  status                ZoomConnectionStatus @default(connected)
+  createdAt             DateTime             @default(now())
+  updatedAt             DateTime             @updatedAt
+}
+
+model ZoomMeeting {
+  id                           String            @id @default(uuid())
+  title                        String
+  description                  String?           @db.Text
+  instructorId                 String
+  instructor                   User              @relation("ZoomMeetingInstructor", fields: [instructorId], references: [id], onDelete: Cascade)
+  zoomMeetingId                String
+  zoomMeetingUuid              String?
+  zoomJoinUrl                  String?
+  password                     String?
+  registrationEnabled          Boolean           @default(true)
+  autoRecording                ZoomAutoRecording @default(cloud)
+  startTime                    DateTime
+  actualStartTime              DateTime?
+  actualEndTime                DateTime?
+  duration                     Int
+  actualDurationMinutes        Float?
+  timezone                     String            @default("Asia/Kolkata")
+  studentIds                   String[]          @default([])
+  mentorIds                    String[]          @default([])
+  groupIds                     String[]          @default([])
+  useAlternativeHostForMentors Boolean           @default(false)
+  status                       ZoomMeetingStatus @default(scheduled)
+  attendanceSyncedAt           DateTime?
+  attendanceSyncStatus         ZoomSyncStatus    @default(pending)
+  recordingSyncStatus          ZoomSyncStatus    @default(pending)
+  createdAt                    DateTime          @default(now())
+  updatedAt                    DateTime          @updatedAt
+
+  registrations ZoomMeetingRegistration[]
+  attendances   ZoomMeetingAttendance[]
+  recordings    ZoomMeetingRecording[]
+
+  @@index([instructorId, startTime])
+  @@index([zoomMeetingId])
+  @@index([zoomMeetingUuid])
+  @@index([status])
+}
+
+model ZoomMeetingRegistration {
+  id                 String                 @id @default(uuid())
+  meetingId          String
+  meeting            ZoomMeeting            @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  userId             String
+  user               User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  participantRole    ZoomParticipantRole
+  zoomRegistrantId   String?
+  zoomJoinUrl        String?
+  zoomRegisteredName String
+  registrationStatus ZoomRegistrationStatus @default(pending)
+  lastError          String?                @db.Text
+  registeredAt       DateTime?
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+
+  @@unique([meetingId, userId])
+  @@index([meetingId, registrationStatus])
+  @@index([userId])
+  @@index([zoomRegistrantId])
+}
+
+model ZoomMeetingAttendance {
+  id                     String               @id @default(uuid())
+  meetingId              String
+  meeting                ZoomMeeting          @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  userId                 String?
+  user                   User?                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  participantRole        ZoomParticipantRole?
+  source                 ZoomAttendanceSource @default(zoom_auto)
+  totalDurationMinutes   Float                @default(0)
+  totalDurationSeconds   Int                  @default(0)
+  meetingDurationMinutes Float                @default(0)
+  attendancePercent      Int                  @default(0)
+  status                 ZoomAttendanceStatus @default(absent)
+  firstJoinedAt          DateTime?
+  lastLeftAt             DateTime?
+  sessionCount           Int                  @default(0)
+  sessions               Json                 @default("[]")
+  matchedBy              ZoomMatchedBy        @default(unmatched)
+  rawZoomUserName        String?
+  rawZoomEmail           String?
+  syncedAt               DateTime             @default(now())
+  createdAt              DateTime             @default(now())
+  updatedAt              DateTime             @updatedAt
+
+  @@unique([meetingId, userId])
+  @@index([meetingId, status])
+  @@index([userId])
+}
+
+model ZoomMeetingRecording {
+  id              String                   @id @default(uuid())
+  meetingId       String
+  meeting         ZoomMeeting              @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  instructorId    String
+  instructor      User                     @relation("ZoomRecordingInstructor", fields: [instructorId], references: [id], onDelete: Cascade)
+  source          ZoomRecordingSource      @default(zoom_cloud)
+  zoomRecordingId String?                  @unique
+  zoomMeetingUuid String?
+  title           String
+  recordingType   String?
+  fileType        String
+  fileSizeBytes   BigInt?
+  durationSeconds Int?
+  recordingStart  DateTime?
+  recordingEnd    DateTime?
+  storageMode     ZoomRecordingStorageMode @default(zoom_url)
+  storageKey      String?
+  playUrl         String?                  @db.Text
+  downloadUrl     String?                  @db.Text
+  status          ZoomRecordingStatus      @default(ready)
+  syncedAt        DateTime                 @default(now())
+  createdAt       DateTime                 @default(now())
+  updatedAt       DateTime                 @updatedAt
+
+  @@index([meetingId])
+  @@index([instructorId])
+  @@index([zoomMeetingUuid])
+}
+
+model ZoomWebhookEvent {
+  id          String                 @id @default(uuid())
+  eventKey    String                 @unique
+  eventType   String
+  receivedAt  DateTime               @default(now())
+  processedAt DateTime?
+  status      ZoomWebhookEventStatus @default(processed)
+  error       String?                @db.Text
 }
 
 model OauthClient {

@@ -26,6 +26,7 @@ const LEGACY_NAV: Record<Role, NavShape[]> = {
   INSTRUCTOR: [
     { title: "Dashboard", url: "/dashboard" },
     { title: "Schedule", url: "/schedule" },
+    { title: "Meetings", url: "/meetings" },
     {
       title: "Learning",
       url: "#",
@@ -73,6 +74,7 @@ const LEGACY_NAV: Record<Role, NavShape[]> = {
   ADMIN: [
     { title: "Dashboard", url: "/dashboard" },
     { title: "Schedule", url: "/schedule" },
+    { title: "Meetings", url: "/meetings" },
     {
       title: "Learning",
       url: "#",
@@ -120,6 +122,7 @@ const LEGACY_NAV: Record<Role, NavShape[]> = {
   MENTOR: [
     { title: "Dashboard", url: "/dashboard" },
     { title: "Schedule", url: "/schedule" },
+    { title: "Meetings", url: "/meetings" },
     {
       title: "Learning",
       url: "#",
@@ -165,6 +168,7 @@ const LEGACY_NAV: Record<Role, NavShape[]> = {
   STUDENT: [
     { title: "Dashboard", url: "/dashboard" },
     { title: "Schedule", url: "/schedule" },
+    { title: "Meetings", url: "/meetings" },
     {
       title: "Learning",
       url: "#",

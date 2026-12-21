@@ -20,6 +20,10 @@
       "types": "./src/lib/template-policy.ts",
       "default": "./src/lib/template-policy.ts"
     },
+    "./lib/zoom": {
+      "types": "./src/lib/zoom/index.ts",
+      "default": "./src/lib/zoom/index.ts"
+    },
     "./schemas": {
       "types": "./src/schemas/common.ts",
       "default": "./src/schemas/common.ts"

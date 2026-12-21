@@ -1,58 +1,27 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
-import { Button } from "@tutly/ui/button";
+import Image from "next/image";
+import Link from "next/link";
+import type { Account } from "@tutly/db/browser";
 import {
   Accordion,
   AccordionContent,
   AccordionItem,
   AccordionTrigger,
 } from "@tutly/ui/accordion";
-import { authClient } from "@/server/auth/client";
-import type { Account } from "@tutly/db/browser";
-import Image from "next/image";
+import { Button } from "@tutly/ui/button";
 
-export const ZoomIntegration = ({ zoom }: { zoom?: Account | undefined }) => {
-  const [isUnlinking, setIsUnlinking] = useState(false);
-  const [isLinking, setIsLinking] = useState(false);
-  const router = useRouter();
+import { useAuthSession } from "@/components/auth/ProtectedShell";
+import { ZoomConnectionCard } from "@/components/zoom/ZoomConnectionCard";
 
-  const handleUnlink = async () => {
-    setIsUnlinking(true);
-    try {
-      if (!zoom) return;
-      await authClient.unlinkAccount({ accountId: zoom.id });
-      router.refresh();
-    } catch (error) {
-      console.error("Failed to unlink account:", error);
-    } finally {
-      setIsUnlinking(false);
-    }
-  };
-
-  const handleLink = async () => {
-    setIsLinking(true);
-    try {
-      const result = await authClient.linkSocial({
-        provider: "zoom",
-        callbackURL: "/integrations",
-      });
-
-      if (result.data && "url" in result.data) {
-        window.open(result.data.url, "_blank");
-      } else {
-        throw new Error("Failed to get OAuth URL");
-      }
-    } catch (error) {
-      console.error("Failed to link account:", error);
-    } finally {
-      setIsLinking(false);
-    }
-  };
-
-  const avatar = "/integrations/zoom.png";
-  const displayName = zoom?.providerId || "Zoom Account";
+export const ZoomIntegration = (
+  _props: { zoom?: Account | undefined },
+) => {
+  const { user } = useAuthSession();
+  const isStaff =
+    user?.role === "INSTRUCTOR" ||
+    user?.role === "ADMIN" ||
+    user?.role === "SUPER_ADMIN";
 
   return (
     <Accordion type="single" collapsible className="mt-8 w-full">
@@ -70,45 +39,26 @@ export const ZoomIntegration = ({ zoom }: { zoom?: Account | undefined }) => {
           </div>
         </AccordionTrigger>
         <AccordionContent className="p-4 pt-0">
-          <div className="flex flex-col gap-4">
-            {zoom ? (
-              <div className="bg-card flex items-center justify-between rounded-lg border p-4 shadow-sm">
-                <div className="flex items-center gap-3">
-                  <Image
-                    src={avatar}
-                    alt="zoom avatar"
-                    width={28}
-                    height={28}
-                    className="h-7 w-7 rounded-full border"
-                  />
-                  <span className="font-mono text-sm text-blue-600">
-                    {displayName}
-                  </span>
-                </div>
-                <Button
-                  onClick={handleUnlink}
-                  disabled={isUnlinking}
-                  variant="outline"
-                  size="sm"
-                  className="rounded border border-gray-300 bg-gray-100 px-3 py-1 text-xs text-gray-700 hover:bg-gray-200 disabled:opacity-60"
-                >
-                  {isUnlinking ? "Unlinking..." : "Unlink"}
+          {isStaff ? (
+            <div className="space-y-3">
+              <ZoomConnectionCard />
+              <div className="flex justify-end">
+                <Button size="sm" variant="outline" asChild>
+                  <Link href="/tutor/meetings">Open Zoom Meetings Manager</Link>
                 </Button>
               </div>
-            ) : (
-              <div className="bg-card flex items-center justify-between rounded-lg border p-4 shadow-sm">
-                <span className="text-foreground/80">Not linked</span>
-                <Button
-                  onClick={handleLink}
-                  disabled={isLinking}
-                  size="sm"
-                  className="inline-block rounded bg-[#2D8CFF] px-4 py-2 text-xs text-white transition-colors hover:bg-[#1a6ed8]"
-                >
-                  {isLinking ? "Linking..." : "Link Zoom"}
-                </Button>
-              </div>
-            )}
-          </div>
+            </div>
+          ) : (
+            <div className="bg-card flex items-center justify-between rounded-lg border p-4 shadow-sm">
+              <span className="text-foreground/80 text-sm">
+                Zoom accounts are connected by instructors. View your assigned
+                meetings and recordings on the Meetings page.
+              </span>
+              <Button size="sm" variant="outline" asChild>
+                <Link href="/meetings">My Meetings</Link>
+              </Button>
+            </div>
+          )}
         </AccordionContent>
       </AccordionItem>
     </Accordion>
