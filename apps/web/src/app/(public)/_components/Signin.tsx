@@ -64,12 +64,13 @@ export function SignIn() {
     try {
       setIsLoading(true);
 
-      const isEmail = values.email.includes("@");
+      const identifier = values.email.trim();
+      const isEmail = identifier.includes("@");
 
       const result = isEmail
         ? await authClient.signIn.email(
             {
-              email: values.email,
+              email: identifier,
               password: values.password,
               rememberMe: true,
             },
@@ -84,7 +85,7 @@ export function SignIn() {
           )
         : await authClient.signIn.username(
             {
-              username: values.email,
+              username: identifier,
               password: values.password,
               rememberMe: true,
             },
